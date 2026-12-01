@@ -1171,6 +1171,7 @@ body.st-focus #v-study{padding-top:env(safe-area-inset-top,0px)}
 .st-apps-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .st-apps-cap{font-family:var(--font-cute);font-size:13px;color:var(--muted);margin-right:2px}
 .st-apps-row .chip{font-size:13px;padding:5px 12px;color:var(--text)}
+.st-apps-row a.chip{text-decoration:none}
 .st-opts{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
 .st-opt{padding:7px 12px;border-radius:999px;font-size:13px;color:var(--muted);background:var(--field);border:1px solid transparent}
 .st-opt.on{color:var(--text);border-color:rgba(255,79,154,.5);background:rgba(255,79,154,.1)}
@@ -4250,7 +4251,7 @@ function renderSettings() {
   h += `<div class="set-cap">좋아요</div><div class="set-group">${tg('data-lpref="hideLikes"', lpref('hideLikes', false), '좋아요 수 숨기기', '하트 옆 숫자를 가려요')}${link('set-liked', ICON.heart, '내가 좋아요한 게시물', likedN)}</div>`;
   h += `<div class="set-cap">댓글</div><div class="set-group">${link('set-mycmts', ICON.comment, '내가 쓴 댓글·답글', myCm)}</div>`;
   h += `<div class="set-cap">스토리</div><div class="set-group">${link('set-archive', ICON2.clock, '스토리 보관함', myStories)}<div class="set-row"><span class="grow muted" style="font-size:13px">내 스토리를 열면 아래에서 누가 봤는지, 하트와 답장을 볼 수 있어요. 24시간이 지난 스토리는 보관함에 남아요.</span></div></div>`;
-  h += `<div class="set-cap">공부시간</div><div class="set-group">${link('st-apps', ICON2.clock, '공부 중 허용 앱', myApps().length || '')}${StNote.can() ? tg('data-lpref="studyLock"', lpref('studyLock', true), '잠금화면 알림', '공부를 시작하면 "몇 시부터 공부 중" 알림이 떠요') : ''}</div>`;
+  h += `<div class="set-cap">공부시간</div><div class="set-group">${link('st-apps', ICON2.clock, '공부 중 허용 앱', myApps().length || '')}${StNote.can() ? tg('data-lpref="studyFocus"', lpref('studyFocus', true), '집중 알림', '공부 중에 다른 앱으로 나가면 "공부에 집중해요!" 알림을 보내요') + tg('data-lpref="studyLock"', lpref('studyLock', true), '잠금화면 알림', '공부를 시작하면 "몇 시부터 공부 중" 알림이 떠요') : ''}</div>`;
   h += `<div class="set-cap">게시글 관리</div><div class="set-group">${link('set-posts', ICON.grid, '내 게시물 고치기·지우기', myPosts)}</div>`;
   const impN = S.answers.filter(a => a.src === 'someone').length + S.drawings.filter(d => d.src === 'someone').length;
   h += `<div class="set-cap">기록 가져오기</div><div class="set-group">${link('set-import', ICON2.inbox, '썸원 기록 가져오기', impN ? impN + '개 가져옴' : '')}</div>`;
@@ -4609,14 +4610,15 @@ function stSceneFor(cls, pal) {
 /* ---------- 잠금화면: 알림 하나로 "몇 시부터 공부 중"을 보여 줘요 ----------
    오디오를 틀지 않아요. 그래서 "지금 재생 중" 막대가 뜨지 않고, 다른 기기에 연결된 에어팟도 건드리지 않아요. */
 const StNote = {
-  last: '', lastAt: 0,
+  last: '', lastAt: 0, focusAt: 0, _reg: null,
   enabled() { return lpref('studyLock', true); },
+  focusOn() { return lpref('studyFocus', true); },
   can() { return 'Notification' in window && 'serviceWorker' in navigator; },
   ask() { // 버튼을 누른 그 순간에만 알림 허용을 물어볼 수 있어요. 물어봤으면 Promise, 아니면 null
-    try { if (this.enabled() && this.can() && Notification.permission === 'default' && (!Push.isIOS() || Push.standalone())) return Notification.requestPermission().catch(() => {}); } catch (e) { /* ignore */ }
+    try { if ((this.enabled() || this.focusOn()) && this.can() && Notification.permission === 'default' && (!Push.isIOS() || Push.standalone())) return Notification.requestPermission().catch(() => {}); } catch (e) { /* ignore */ }
     return null;
   },
-  async reg() { try { return Push.reg || await navigator.serviceWorker.getRegistration(); } catch (e) { return null; } },
+  async reg() { try { return (this._reg = this._reg || Push.reg || await navigator.serviceWorker.getRegistration()); } catch (e) { return null; } },
   async show(st) {
     try {
       if (!this.can() || Notification.permission !== 'granted') return;
@@ -4631,9 +4633,24 @@ const StNote = {
   async clear() {
     try { const reg = this.can() ? await this.reg() : null; if (!reg) return; (await reg.getNotifications({ tag: 'ours-study' })).forEach(n => n.close()); } catch (e) { /* ignore */ }
   },
-  sync() { const st = S.myId ? nowOf(S.myId) : null; if (this.enabled() && stActive(st)) this.show(st); else this.clear(); }
+  sync() { const st = S.myId ? nowOf(S.myId) : null; if (stActive(st)) this.reg(); if (this.enabled() && stActive(st)) this.show(st); else this.clear(); },
+  /* 집중 알림: 재는 중에 앱에서 나가면 바로 알림을 보내요. 시간은 그대로 계속 재요.
+     웹앱은 "화면 끄기"와 "다른 앱 열기"를 구분할 수 없어서, 화면을 끌 때도 같은 알림이 잠금화면에 떠요. 그래서 문구는 둘 다에 어울리게 했어요.
+     앱이 숨겨지면 곧 멈추기 때문에 기다리지 않고(await 없이) 바로 보내요. */
+  focus() {
+    const st = S.myId ? nowOf(S.myId) : null, now = Date.now();
+    if (!st || st.state !== 'run' || !this.focusOn() || !this.can() || Notification.permission !== 'granted') return;
+    if (now - Study.allowedAt < 5000) return; // 허용 앱 바로가기로 연 건 괜찮아요
+    if (now - this.focusAt < 60e3) return; // 1분 안에 여러 번 나가도 한 번만
+    const reg = this._reg || Push.reg; if (!reg) { this.reg(); return; }
+    this.focusAt = now; this.last = '';
+    try {
+      reg.showNotification('📵 공부에 집중해요!', { body: `${catEmoji(st.cat)} ${catLabel(st.cat)} ${stElapsed(st, now) >= 60e3 ? fmtDur(stElapsed(st, now)) + '째 ' : ''}공부 중이에요. 다른 앱은 내려놓고 ours로 돌아와요`, tag: 'ours-study', renotify: true, silent: false, timestamp: now, icon: 'icon.png', badge: 'icon.png', data: { url: './#study' } }).catch(() => {});
+    } catch (e) { /* ignore */ }
+  }
 };
 function stLockToggle(on) { const a = on && StNote.ask(); if (a) a.then(() => StNote.sync()); else StNote.sync(); }
+function stFocusToggle(on) { const a = on && StNote.ask(); if (a) a.then(() => StNote.reg()); else StNote.reg(); }
 /* 화면 켜두기 */
 const StWake = {
   lock: null,
@@ -4646,7 +4663,7 @@ const StWake = {
 };
 
 const Study = {
-  tick: 0, lastMin: 0, busy: false, bonusBusy: {},
+  tick: 0, lastMin: 0, busy: false, bonusBusy: {}, allowedAt: 0,
   async save(st) {
     st.updatedAt = Date.now(); st.uid = S.myId;
     try { localStorage.setItem(stLocalKey(), JSON.stringify(st)); } catch (e) { /* ignore */ }
@@ -4733,7 +4750,11 @@ function stGoalText() {
 
 /* 화면을 끄거나 다른 앱에 다녀와도 묻지 않고 그 시간까지 쭉 공부한 걸로 쳐요. 돌아오면 화면만 새로 그려요. */
 try { localStorage.removeItem('ours-study-left'); localStorage.removeItem('ours-studyAway'); } catch (e) { /* 예전 버전이 남긴 값 */ }
-document.addEventListener('visibilitychange', () => { if (document.hidden || S.mode !== 'live' || !S.myId) return; StWake.sync(); render(); });
+document.addEventListener('visibilitychange', () => {
+  if (S.mode !== 'live' || !S.myId) return;
+  if (document.hidden) { StNote.focus(); return; } // 나갈 때: 집중 알림
+  StNote.reg(); StWake.sync(); render();
+});
 
 /* ---------- 홈 카드 ---------- */
 function studyCardHTML() {
@@ -4801,9 +4822,9 @@ function stTimerHTML() {
   if (active) h += `<div class="st-apps-row"><span class="st-apps-cap">허용 앱${apps.length ? '' : ' 없음'}</span>${apps.map((a, i) => `<a class="chip st-app" href="${esc(a.url)}" ${/^https?:/i.test(a.url) ? 'target="_blank" rel="noopener"' : ''} data-act="st-app" data-i="${i}">${esc(a.name)}</a>`).join('')}<button class="chip" type="button" data-act="st-apps">${apps.length ? '편집' : '+ 추가'}</button></div>`;
   // 옵션
   const opt = (k, on, label) => `<button type="button" class="st-opt${on ? ' on' : ''}" data-act="st-opt" data-k="${k}" aria-pressed="${on}">${label}</button>`;
-  h += `<div class="st-opts">${StNote.can() ? opt('studyLock', lpref('studyLock', true), '🔔 잠금화면 알림') : ''}${StWake.ok() ? opt('studyWake', lpref('studyWake', false), '💡 화면 켜두기') : ''}</div>`;
-  const noteOff = lpref('studyLock', true) && StNote.can() && Notification.permission === 'denied';
-  if (active) h += `<p class="hint st-foot">공부 중에는 ours의 다른 화면으로 갈 수 없어요. 화면을 끄거나 다른 앱을 써도 시간은 계속 흘러요.${noteOff ? ' 휴대폰 설정에서 ours 알림이 꺼져 있어서 잠금화면에는 안 떠요.' : lpref('studyLock', true) && StNote.can() ? ' 잠금화면 알림에 언제부터 재고 있는지 떠요.' : ''}</p>`;
+  h += `<div class="st-opts">${StNote.can() ? opt('studyLock', lpref('studyLock', true), '🔔 잠금화면 알림') + opt('studyFocus', lpref('studyFocus', true), '📵 집중 알림') : ''}${StWake.ok() ? opt('studyWake', lpref('studyWake', false), '💡 화면 켜두기') : ''}</div>`;
+  const wantNote = StNote.can() && (lpref('studyLock', true) || lpref('studyFocus', true)), noteOff = wantNote && Notification.permission === 'denied';
+  if (active) h += `<p class="hint st-foot">공부 중에는 ours의 다른 화면으로 갈 수 없어요. 화면을 끄거나 다른 앱을 써도 시간은 계속 흘러요.${noteOff ? ' 휴대폰 설정에서 ours 알림이 꺼져 있어서 알림은 안 와요.' : `${lpref('studyLock', true) && StNote.can() ? ' 잠금화면 알림에 언제부터 재고 있는지 떠요.' : ''}${lpref('studyFocus', true) && StNote.can() ? ' 다른 앱으로 나가면 "공부에 집중해요!" 알림이 와요 (허용 앱 바로가기는 빼고요).' : ''}`}</p>`;
   return h;
 }
 
@@ -4927,12 +4948,12 @@ function stCatSheetHTML(c) {
 }
 function stAppsSheetHTML() {
   const apps = myApps(), ios = Push.isIOS();
-  let h = `<p class="set-note">여기 넣은 앱은 공부 중 화면에 바로가기로 떠요. 다른 앱을 쓰거나 화면을 꺼도 공부 시간은 계속 흘러요.</p>`;
+  let h = `<p class="set-note">여기 넣은 앱은 공부 중 화면에 바로가기로 떠요. 바로가기로 열면 집중 알림이 오지 않아요. 다른 앱을 쓰거나 화면을 꺼도 공부 시간은 계속 흘러요.</p>`;
   h += `<div class="set-group">${apps.length ? apps.map((a, i) => `<div class="set-row"><span class="grow"><b style="font-weight:400">${esc(a.name)}</b><small>${esc(a.url)}</small></span><button class="ic sm" type="button" data-act="st-app-del" data-i="${i}" aria-label="${esc(a.name)} 빼기">${ICON.close}</button></div>`).join('') : '<div class="set-row"><span class="grow muted" style="font-size:14px">아직 허용한 앱이 없어요</span></div>'}</div>`;
   const left = ST_APPS.filter(([n]) => !apps.some(a => a.name === n));
   if (left.length) h += `<span class="lbl">눌러서 추가</span><div class="st-pick">${left.map(([n, u]) => `<button type="button" class="chip" data-act="st-app-add" data-n="${esc(n)}" data-u="${esc(u)}">+ ${esc(n)}</button>`).join('')}</div>`;
   h += `<form class="form" id="sta-form"><span class="lbl">직접 추가</span><input type="text" id="sta-name" maxlength="20" placeholder="앱 이름 (예: 안키)" autocomplete="off" enterkeyhint="next"><input type="text" id="sta-url" maxlength="300" enterkeyhint="done" placeholder="앱 주소 (예: anki:// 또는 https://…)" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn ghost block" type="submit">${ICON.plus}추가</button></form>`;
-  if (StNote.can()) h += `<div class="set-group" style="margin-top:6px"><label class="set-row tgl"><span class="grow">잠금화면 알림<small>공부를 시작하면 "몇 시부터 공부 중" 알림이 하나 떠요</small></span><input type="checkbox" data-lpref="studyLock" ${lpref('studyLock', true) ? 'checked' : ''} aria-label="잠금화면 알림"></label></div>`;
+  if (StNote.can()) h += `<div class="set-group" style="margin-top:6px"><label class="set-row tgl"><span class="grow">집중 알림<small>공부 중에 다른 앱으로 나가면 "공부에 집중해요!" 알림을 보내요. 화면을 끌 때도 잠금화면에 같은 알림이 떠요 (웹앱은 둘을 구분하지 못해요)</small></span><input type="checkbox" data-lpref="studyFocus" ${lpref('studyFocus', true) ? 'checked' : ''} aria-label="집중 알림"></label><label class="set-row tgl"><span class="grow">잠금화면 알림<small>공부를 시작하면 "몇 시부터 공부 중" 알림이 하나 떠요</small></span><input type="checkbox" data-lpref="studyLock" ${lpref('studyLock', true) ? 'checked' : ''} aria-label="잠금화면 알림"></label></div>`;
   h += `<details class="st-guide"${ios ? ' open' : ''}><summary>다른 앱을 진짜로 잠그려면 (아이폰)</summary><p>ours는 웹앱이라 휴대폰의 다른 앱을 직접 잠글 수는 없어요. 아이폰 기능을 같이 쓰면 돼요.</p><ol><li><b>허용한 앱만 쓰기:</b> 설정 → 스크린 타임 → <b>항상 허용</b>에 ours와 위 허용 앱을 넣어 두고, 공부할 때 스크린 타임의 <b>다운타임</b>을 켜요. 다운타임 동안엔 항상 허용한 앱만 열려요.</li><li><b>ours만 쓰기:</b> 설정 → 손쉬운 사용 → <b>사용법 유도</b>를 켜고, 공부 화면에서 측면 버튼을 세 번 눌러 시작해요. 끝낼 때도 세 번 누르고 암호를 넣어요.</li></ol></details>`;
   return h;
 }
@@ -4984,9 +5005,10 @@ function studyAct(act, t) { // 클릭 처리. 처리했으면 true
     case 'stc-del': deleteStudyCat(t.dataset.id); return true;
     case 'st-look': saveStudyPrefs({ look: t.dataset.k }).then(ok => { if (ok) toast('그림 속 내 자리를 정했어요'); }); return true;
     case 'st-apps': openSheet('studyapps'); return true;
+    case 'st-app': Study.allowedAt = Date.now(); return true; // 링크는 그대로 열려요
     case 'st-app-add': { const apps = stPrefs().apps || []; saveStudyPrefs({ apps: apps.concat([{ name: t.dataset.n, url: t.dataset.u }]).slice(0, 20) }); return true; }
     case 'st-app-del': { const apps = (stPrefs().apps || []).slice(); apps.splice(Number(t.dataset.i), 1); saveStudyPrefs({ apps }); return true; }
-    case 'st-opt': { const k = t.dataset.k, on = !lpref(k, k !== 'studyWake'); setLpref(k, on); Haptic.tap(); if (k === 'studyLock') stLockToggle(on); StWake.sync(); return true; }
+    case 'st-opt': { const k = t.dataset.k, on = !lpref(k, k !== 'studyWake'); setLpref(k, on); Haptic.tap(); if (k === 'studyLock') stLockToggle(on); if (k === 'studyFocus') stFocusToggle(on); StWake.sync(); return true; }
     case 'st-who': S.stWho = t.dataset.k; S.stSel = null; render(); return true;
     case 'st-range': S.stRange = t.dataset.k; S.stOff = 0; S.stSel = null; render(); return true;
     case 'st-off': S.stOff = Math.max(0, (S.stOff || 0) + Number(t.dataset.d)); S.stSel = null; render(); return true;
@@ -6128,7 +6150,7 @@ function bind() {
   });
   document.addEventListener('change', async e => {
     if (e.target.id === 'file-in') { onFilesPicked(Array.from(e.target.files || [])); e.target.value = ''; }
-    else if (e.target.dataset && e.target.dataset.lpref) { setLpref(e.target.dataset.lpref, e.target.checked); if (e.target.dataset.lpref === 'studyLock') stLockToggle(e.target.checked); StWake.sync(); }
+    else if (e.target.dataset && e.target.dataset.lpref) { setLpref(e.target.dataset.lpref, e.target.checked); if (e.target.dataset.lpref === 'studyLock') stLockToggle(e.target.checked); if (e.target.dataset.lpref === 'studyFocus') stFocusToggle(e.target.checked); StWake.sync(); }
     else if (e.target.dataset && e.target.dataset.pref) { const k = e.target.dataset.pref; await saveMyProfile({ notify: Object.assign(prefs(), { [k]: e.target.checked }) }); }
     else if (e.target.id === 'np-hour') { await saveMyProfile({ notify: Object.assign(prefs(), { hour: Number(e.target.value) }) }); toast('매일 알림 시간을 바꿨어요'); }
     else if (e.target.id === 'ep-file') {
