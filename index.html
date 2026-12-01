@@ -1265,10 +1265,6 @@ body.st-focus #v-study{padding-top:env(safe-area-inset-top,0px)}
 .sh-acts{display:flex;align-items:center;gap:2px}
 .sh-save{height:34px;padding:0 16px;border-radius:999px;background:var(--candy);color:#fff;font-family:var(--font-cute);font-size:15px;box-shadow:var(--candy-hi)}
 .sh-save:active{filter:brightness(.94)}
-.st-away{display:grid;gap:10px;text-align:center;padding:4px 0 6px}
-.st-away-ic{font-size:44px}
-.st-away-t{margin:0;font-family:var(--font-cute);font-size:21px}
-.st-away .muted{margin:-4px 0 4px;font-size:13.5px}
 </style>
 </head>
 <body>
@@ -2455,7 +2451,6 @@ function openSheet(type, args = {}) {
   else if (type === 'replay') h = HEAD('그리는 과정') + `<div class="sh-body" id="sh-list"></div>`;
   else if (type === 'studycat') h = `<div class="sh-grab"></div><div class="sh-head"><h2>${args.id ? '카테고리 고치기' : '새 카테고리'}</h2><span class="sh-acts"><button class="sh-save" type="submit" form="stc-form">${args.id ? '저장' : '만들기'}</button><button class="ic" type="button" data-act="close" aria-label="닫기">${ICON.close}</button></span></div>` + `<div class="sh-body">${stCatSheetHTML(args.id ? catById(args.id) : null)}</div>`;
   else if (type === 'studyapps') h = HEAD('공부 중 허용 앱') + `<div class="sh-body" id="sh-list"></div>`;
-  else if (type === 'studyaway') h = `<div class="sh-grab"></div><div class="sh-body">${stAwaySheetHTML(args)}</div>`;
   else if (type === 'postedit') { const pe = IDX.posts[args.postId]; h = HEAD('게시물 고치기') + `<div class="sh-body">${pe ? postEditHTML(pe) : '<p class="empty sm">지워진 게시물이에요.</p>'}</div>`; }
   else if (type === 'post') h = HEAD('게시물') + `<div class="sh-body"><article class="card" id="sh-card"></article></div>`;
   else if (type === 'activity') h = HEAD('소식') + `<div class="sh-body" id="sh-list"></div>`;
@@ -4255,7 +4250,7 @@ function renderSettings() {
   h += `<div class="set-cap">좋아요</div><div class="set-group">${tg('data-lpref="hideLikes"', lpref('hideLikes', false), '좋아요 수 숨기기', '하트 옆 숫자를 가려요')}${link('set-liked', ICON.heart, '내가 좋아요한 게시물', likedN)}</div>`;
   h += `<div class="set-cap">댓글</div><div class="set-group">${link('set-mycmts', ICON.comment, '내가 쓴 댓글·답글', myCm)}</div>`;
   h += `<div class="set-cap">스토리</div><div class="set-group">${link('set-archive', ICON2.clock, '스토리 보관함', myStories)}<div class="set-row"><span class="grow muted" style="font-size:13px">내 스토리를 열면 아래에서 누가 봤는지, 하트와 답장을 볼 수 있어요. 24시간이 지난 스토리는 보관함에 남아요.</span></div></div>`;
-  h += `<div class="set-cap">공부시간</div><div class="set-group">${link('st-apps', ICON2.clock, '공부 중 허용 앱', myApps().length || '')}${'mediaSession' in navigator ? tg('data-lpref="studyLock"', lpref('studyLock', true), '잠금화면에 공부 시간', '재생 중인 음악 자리에 공부 시간이 떠요') : ''}${tg('data-lpref="studyAway"', lpref('studyAway', true), '딴짓 확인', '허용 앱이 아닌 곳에 다녀오면 그 시간을 뺄지 물어봐요')}</div>`;
+  h += `<div class="set-cap">공부시간</div><div class="set-group">${link('st-apps', ICON2.clock, '공부 중 허용 앱', myApps().length || '')}${StNote.can() ? tg('data-lpref="studyLock"', lpref('studyLock', true), '잠금화면 알림', '공부를 시작하면 "몇 시부터 공부 중" 알림이 떠요') : ''}</div>`;
   h += `<div class="set-cap">게시글 관리</div><div class="set-group">${link('set-posts', ICON.grid, '내 게시물 고치기·지우기', myPosts)}</div>`;
   const impN = S.answers.filter(a => a.src === 'someone').length + S.drawings.filter(d => d.src === 'someone').length;
   h += `<div class="set-cap">기록 가져오기</div><div class="set-group">${link('set-import', ICON2.inbox, '썸원 기록 가져오기', impN ? impN + '개 가져옴' : '')}</div>`;
@@ -4611,71 +4606,34 @@ function stSceneFor(cls, pal) {
   return studySceneSVG(l, r, cls, pal);
 }
 
-/* ---------- 잠금화면: 미디어 정보(지금 재생 중)로 공부 시간을 띄워요 ---------- */
-const StLock = {
-  audio: null, art: null, handlers: false,
-  enabled() { return lpref('studyLock', true) && 'mediaSession' in navigator; },
-  silence() { // 소리 없는 10초짜리 WAV (8kHz, 8bit)
-    const n = 8000 * 10, b = new ArrayBuffer(44 + n), v = new DataView(b), w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
-    w(0, 'RIFF'); v.setUint32(4, 36 + n, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-    v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); w(36, 'data'); v.setUint32(40, n, true);
-    new Uint8Array(b, 44).fill(128);
-    return URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
-  },
-  makeArt() {
-    if (this.art) return;
-    this.art = new URL('icon.png', location.href).href;
-    try {
-      const svg = stSceneFor('', stDark() ? { bg: '#000', fg: '#fff' } : { bg: '#fff', fg: '#000' }).replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" preserveAspectRatio="xMidYMid slice" ');
-      const img = new Image();
-      img.onload = () => { try { const c = document.createElement('canvas'); c.width = c.height = 512; c.getContext('2d').drawImage(img, 0, 0, 512, 512); this.art = c.toDataURL('image/png'); this.meta(); } catch (e) { /* 아이콘으로 */ } };
-      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
-    } catch (e) { /* 아이콘으로 */ }
-  },
-  bind() {
-    if (this.handlers || !('mediaSession' in navigator)) return; this.handlers = true;
-    const ms = navigator.mediaSession, set = (a, f) => { try { ms.setActionHandler(a, f); } catch (e) { /* 지원 안 함 */ } };
-    set('pause', () => Study.pause()); set('play', () => Study.resume()); set('stop', () => Study.stop());
-    for (const a of ['seekbackward', 'seekforward', 'previoustrack', 'nexttrack', 'seekto']) set(a, null);
-  },
-  sync() { // 스톱워치 상태에 맞춰 켜고 끄고, 잠금화면 정보를 고쳐요
-    const st = S.myId ? nowOf(S.myId) : null;
-    if (!this.enabled() || !stActive(st)) { this.off(); return; }
-    if (!this.audio) { const a = new Audio(); a.src = this.silence(); a.loop = true; a.preload = 'auto'; a.setAttribute('playsinline', ''); this.audio = a; }
-    this.bind(); this.makeArt();
-    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* ignore */ }
-    if (st.state === 'run' && this.audio.paused) this.audio.play().catch(() => {});
-    if (st.state === 'pause' && !this.audio.paused) this.audio.pause();
-    this.meta();
-  },
-  meta() {
-    const st = S.myId ? nowOf(S.myId) : null; if (!stActive(st) || !('mediaSession' in navigator)) return;
-    const ms = navigator.mediaSession, el = stElapsed(st), run = st.state === 'run', nm = catLabel(st.cat);
-    try {
-      ms.metadata = new MediaMetadata({ title: `${catEmoji(st.cat)} ${nm} ${run ? '공부 중' : '쉬는 중'} · ${fmtDur(el)}째`, artist: `ours 공부시간 · ${hhmm(st.first || st.start || Date.now())} 시작`, album: `오늘 총 ${fmtDur(stDayTotal(S.myId))}`, artwork: [{ src: this.art, sizes: '512x512', type: 'image/png' }] });
-      ms.playbackState = run ? 'playing' : 'paused';
-      const dur = el < STUDY_GOAL - 60e3 ? STUDY_GOAL : (Math.ceil(el / 3600e3) + 1) * 3600e3; // 2시간까지는 남은 시간이 코인까지 남은 시간이에요
-      if (ms.setPositionState) ms.setPositionState({ duration: dur / 1000, position: Math.min(dur, el) / 1000, playbackRate: 1 });
-    } catch (e) { /* 일부 브라우저는 지원하지 않아요 */ }
-  },
-  off() {
-    if (this.audio && !this.audio.paused) this.audio.pause();
-    if ('mediaSession' in navigator) { try { navigator.mediaSession.metadata = null; navigator.mediaSession.playbackState = 'none'; } catch (e) { /* ignore */ } }
-  }
-};
-/* 알림 센터(잠금화면)에 "몇 시부터 공부 중" 알림을 하나 남겨요. 알림을 켠 기기에서만. */
+/* ---------- 잠금화면: 알림 하나로 "몇 시부터 공부 중"을 보여 줘요 ----------
+   오디오를 틀지 않아요. 그래서 "지금 재생 중" 막대가 뜨지 않고, 다른 기기에 연결된 에어팟도 건드리지 않아요. */
 const StNote = {
+  last: '', lastAt: 0,
+  enabled() { return lpref('studyLock', true); },
+  can() { return 'Notification' in window && 'serviceWorker' in navigator; },
+  ask() { // 버튼을 누른 그 순간에만 알림 허용을 물어볼 수 있어요. 물어봤으면 Promise, 아니면 null
+    try { if (this.enabled() && this.can() && Notification.permission === 'default' && (!Push.isIOS() || Push.standalone())) return Notification.requestPermission().catch(() => {}); } catch (e) { /* ignore */ }
+    return null;
+  },
+  async reg() { try { return Push.reg || await navigator.serviceWorker.getRegistration(); } catch (e) { return null; } },
   async show(st) {
     try {
-      if (!stActive(st) || !window.Notification || Notification.permission !== 'granted' || !navigator.serviceWorker) return;
-      const reg = Push.reg || await navigator.serviceWorker.getRegistration(); if (!reg) return;
-      await reg.showNotification(`${catEmoji(st.cat)} ${catLabel(st.cat)} 공부 중`, { body: `${hhmm(st.first || st.start)}부터 재고 있어요. 화면을 꺼도 시간은 계속 흘러요.`, tag: 'ours-study', silent: true, icon: 'icon.png', badge: 'icon.png', data: { url: './#study' } });
+      if (!this.can() || Notification.permission !== 'granted') return;
+      const reg = await this.reg(); if (!reg) return;
+      const run = st.state === 'run', prev = ivSum(st.runs || []), nm = catLabel(st.cat);
+      const title = run ? `${catEmoji(st.cat)} ${nm} 공부 중` : `⏸ ${nm} 잠깐 쉬는 중`;
+      const body = run ? (prev >= 60e3 ? `앞서 ${fmtDur(prev)} · ${hhmm(st.start)}부터 다시 재는 중` : `${hhmm(st.start)}부터 재는 중 · 화면을 꺼도 시간은 계속 흘러요`) : `지금까지 ${fmtDur(stElapsed(st))} 공부했어요`;
+      const key = title + body; if (key === this.last && Date.now() - this.lastAt < 3000) return; this.last = key; this.lastAt = Date.now(); // 같은 알림을 연달아 두 번 띄우지 않아요
+      await reg.showNotification(title, { body, tag: 'ours-study', renotify: false, silent: true, timestamp: run ? st.start : Date.now(), icon: 'icon.png', badge: 'icon.png', data: { url: './#study' } });
     } catch (e) { /* ignore */ }
   },
   async clear() {
-    try { const reg = Push.reg || (navigator.serviceWorker && await navigator.serviceWorker.getRegistration()); if (!reg) return; (await reg.getNotifications({ tag: 'ours-study' })).forEach(n => n.close()); } catch (e) { /* ignore */ }
-  }
+    try { const reg = this.can() ? await this.reg() : null; if (!reg) return; (await reg.getNotifications({ tag: 'ours-study' })).forEach(n => n.close()); } catch (e) { /* ignore */ }
+  },
+  sync() { const st = S.myId ? nowOf(S.myId) : null; if (this.enabled() && stActive(st)) this.show(st); else this.clear(); }
 };
+function stLockToggle(on) { const a = on && StNote.ask(); if (a) a.then(() => StNote.sync()); else StNote.sync(); }
 /* 화면 켜두기 */
 const StWake = {
   lock: null,
@@ -4688,20 +4646,20 @@ const StWake = {
 };
 
 const Study = {
-  tick: 0, lastMin: 0, busy: false, allowedAt: 0, allowedName: '', bonusBusy: {},
+  tick: 0, lastMin: 0, busy: false, bonusBusy: {},
   async save(st) {
     st.updatedAt = Date.now(); st.uid = S.myId;
     try { localStorage.setItem(stLocalKey(), JSON.stringify(st)); } catch (e) { /* ignore */ }
-    render(); StLock.sync(); StWake.sync();
+    render(); StNote.sync(); StWake.sync();
     return write(() => S.db.doc('studynow/' + safeKey(S.myId)).set(st));
   },
   cur() { return nowOf(S.myId); },
   async start(cat) {
     if (!guardWrite()) return;
     cat = cat || S.stCat; if (!catById(cat)) { toast('먼저 공부할 카테고리를 골라 주세요'); return; }
-    const now = Date.now(); Haptic.tap();
+    const asked = StNote.ask(), now = Date.now(); Haptic.tap();
     const st = { state: 'run', cat, sid: now.toString(36) + Math.random().toString(36).slice(2, 7), runs: [], start: now, first: now };
-    await this.save(st); StNote.show(st);
+    await this.save(st); if (asked) asked.then(() => StNote.sync());
     if (!S._stFocusTold) { S._stFocusTold = true; toast('집중 모드 시작! 끝내거나 일시정지하기 전엔 다른 화면으로 못 가요'); }
   },
   async pause() {
@@ -4712,11 +4670,6 @@ const Study = {
   async resume() {
     const st = this.cur(); if (!st || st.state !== 'pause') return;
     Haptic.tap(); await this.save(Object.assign({}, st, { state: 'run', start: Date.now() }));
-  },
-  async cut(from, to) { // 다른 앱 쓴 시간 빼기: 그 사이를 일시정지했던 것처럼 바꿔요
-    const st = this.cur(); if (!st || st.state !== 'run' || !st.start) return;
-    from = Math.max(st.start, from); to = Math.max(from, to);
-    await this.save(Object.assign({}, st, { runs: (st.runs || []).concat(from > st.start ? [[st.start, from]] : []), start: to }));
   },
   async stop(opts = {}) {
     const st = this.cur(); if (!stActive(st) || this.busy) return false;
@@ -4733,7 +4686,6 @@ const Study = {
         }
       }
       await this.save({ state: 'idle', cat: st.cat });
-      StNote.clear();
       if (!opts.quiet) {
         if (total < ST_MIN) toast('1분이 안 돼서 기록하지 않았어요');
         else toast(`${catEmoji(st.cat)} ${nm} ${fmtDur(total)} 기록했어요!`);
@@ -4766,8 +4718,8 @@ const Study = {
       if (el.textContent !== v) el.textContent = v;
     });
     const bar = $('#st-goal-bar'); if (bar) { const t = stDayTotal(S.myId); bar.style.width = Math.min(100, t / STUDY_GOAL * 100).toFixed(2) + '%'; }
-    if (now - this.lastMin > 30e3) { // 30초마다: 잠금화면 글자, 코인 확인, 날짜 바뀜
-      this.lastMin = now; StLock.meta();
+    if (now - this.lastMin > 30e3) { // 30초마다: 코인 확인, 날짜 바뀜
+      this.lastMin = now;
       if (stLocked()) this.bonus([todayKey()]);
       const gl = $('#st-goal-txt'); if (gl) patch(gl, stGoalText());
     }
@@ -4779,27 +4731,9 @@ function stGoalText() {
   return `하루 2시간 공부하면 ${COIN}${STUDY_BONUS}코인 · <b>${fmtDur(STUDY_GOAL - t)}</b> 남았어요`;
 }
 
-/* 다른 앱 다녀오기 감지: 허용 앱 바로가기로 나간 게 아니면, 돌아왔을 때 물어봐요 */
-function stOnHide() {
-  if (S.mode !== 'live' || !S.myId) return;
-  const st = Study.cur(); if (!st || st.state !== 'run') return;
-  const via = Date.now() - Study.allowedAt < 5000 ? Study.allowedName : '';
-  try { localStorage.setItem('ours-study-left', JSON.stringify({ at: Date.now(), via, sid: st.sid })); } catch (e) { /* ignore */ }
-}
-function stOnShow() {
-  if (S.mode !== 'live' || !S.myId) return;
-  let left = null; try { left = JSON.parse(localStorage.getItem('ours-study-left') || 'null'); localStorage.removeItem('ours-study-left'); } catch (e) { /* ignore */ }
-  StLock.sync(); StWake.sync(); render();
-  const st = Study.cur(); if (!left || !st || st.state !== 'run' || st.sid !== left.sid) return;
-  const away = Date.now() - left.at;
-  if (left.via || away < 30e3 || !lpref('studyAway', true)) return;
-  if (S.sheet) closeSheet(true);
-  openSheet('studyaway', { from: left.at, to: Date.now() });
-}
-document.addEventListener('visibilitychange', () => { if (document.hidden) stOnHide(); else stOnShow(); });
-window.addEventListener('pagehide', stOnHide);
-// 앱을 다시 열었을 때 잠금화면 표시는 한 번 눌러야 다시 켜져요 (브라우저 자동 재생 규칙)
-document.addEventListener('pointerdown', () => { if (S.mode === 'live' && S.myId && StLock.enabled() && stLocked() && (!StLock.audio || StLock.audio.paused)) StLock.sync(); }, { passive: true });
+/* 화면을 끄거나 다른 앱에 다녀와도 묻지 않고 그 시간까지 쭉 공부한 걸로 쳐요. 돌아오면 화면만 새로 그려요. */
+try { localStorage.removeItem('ours-study-left'); localStorage.removeItem('ours-studyAway'); } catch (e) { /* 예전 버전이 남긴 값 */ }
+document.addEventListener('visibilitychange', () => { if (document.hidden || S.mode !== 'live' || !S.myId) return; StWake.sync(); render(); });
 
 /* ---------- 홈 카드 ---------- */
 function studyCardHTML() {
@@ -4867,8 +4801,9 @@ function stTimerHTML() {
   if (active) h += `<div class="st-apps-row"><span class="st-apps-cap">허용 앱${apps.length ? '' : ' 없음'}</span>${apps.map((a, i) => `<a class="chip st-app" href="${esc(a.url)}" ${/^https?:/i.test(a.url) ? 'target="_blank" rel="noopener"' : ''} data-act="st-app" data-i="${i}">${esc(a.name)}</a>`).join('')}<button class="chip" type="button" data-act="st-apps">${apps.length ? '편집' : '+ 추가'}</button></div>`;
   // 옵션
   const opt = (k, on, label) => `<button type="button" class="st-opt${on ? ' on' : ''}" data-act="st-opt" data-k="${k}" aria-pressed="${on}">${label}</button>`;
-  h += `<div class="st-opts">${'mediaSession' in navigator ? opt('studyLock', lpref('studyLock', true), '🔒 잠금화면에 시간') : ''}${StWake.ok() ? opt('studyWake', lpref('studyWake', false), '💡 화면 켜두기') : ''}${opt('studyAway', lpref('studyAway', true), '📵 딴짓 확인')}</div>`;
-  if (active) h += `<p class="hint st-foot">공부 중에는 ours의 다른 화면으로 갈 수 없어요. 화면을 꺼도, 앱을 닫아도 시간은 계속 흘러요.${lpref('studyLock', true) && 'mediaSession' in navigator ? ' 잠금화면의 재생 막대에 공부한 시간이 보여요 (2시간이 되면 막대가 꽉 차요).' : ''}</p>`;
+  h += `<div class="st-opts">${StNote.can() ? opt('studyLock', lpref('studyLock', true), '🔔 잠금화면 알림') : ''}${StWake.ok() ? opt('studyWake', lpref('studyWake', false), '💡 화면 켜두기') : ''}</div>`;
+  const noteOff = lpref('studyLock', true) && StNote.can() && Notification.permission === 'denied';
+  if (active) h += `<p class="hint st-foot">공부 중에는 ours의 다른 화면으로 갈 수 없어요. 화면을 끄거나 다른 앱을 써도 시간은 계속 흘러요.${noteOff ? ' 휴대폰 설정에서 ours 알림이 꺼져 있어서 잠금화면에는 안 떠요.' : lpref('studyLock', true) && StNote.can() ? ' 잠금화면 알림에 언제부터 재고 있는지 떠요.' : ''}</p>`;
   return h;
 }
 
@@ -4992,19 +4927,14 @@ function stCatSheetHTML(c) {
 }
 function stAppsSheetHTML() {
   const apps = myApps(), ios = Push.isIOS();
-  let h = `<p class="set-note">공부 중에는 여기 있는 앱만 바로가기로 열 수 있어요. 바로가기로 연 앱은 "딴짓"으로 치지 않고 시간이 계속 흘러요.</p>`;
+  let h = `<p class="set-note">여기 넣은 앱은 공부 중 화면에 바로가기로 떠요. 다른 앱을 쓰거나 화면을 꺼도 공부 시간은 계속 흘러요.</p>`;
   h += `<div class="set-group">${apps.length ? apps.map((a, i) => `<div class="set-row"><span class="grow"><b style="font-weight:400">${esc(a.name)}</b><small>${esc(a.url)}</small></span><button class="ic sm" type="button" data-act="st-app-del" data-i="${i}" aria-label="${esc(a.name)} 빼기">${ICON.close}</button></div>`).join('') : '<div class="set-row"><span class="grow muted" style="font-size:14px">아직 허용한 앱이 없어요</span></div>'}</div>`;
   const left = ST_APPS.filter(([n]) => !apps.some(a => a.name === n));
   if (left.length) h += `<span class="lbl">눌러서 추가</span><div class="st-pick">${left.map(([n, u]) => `<button type="button" class="chip" data-act="st-app-add" data-n="${esc(n)}" data-u="${esc(u)}">+ ${esc(n)}</button>`).join('')}</div>`;
   h += `<form class="form" id="sta-form"><span class="lbl">직접 추가</span><input type="text" id="sta-name" maxlength="20" placeholder="앱 이름 (예: 안키)" autocomplete="off" enterkeyhint="next"><input type="text" id="sta-url" maxlength="300" enterkeyhint="done" placeholder="앱 주소 (예: anki:// 또는 https://…)" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn ghost block" type="submit">${ICON.plus}추가</button></form>`;
-  h += `<div class="set-group" style="margin-top:6px"><label class="set-row tgl"><span class="grow">딴짓 확인<small>허용 앱이 아닌 곳에 30초 넘게 다녀오면, 돌아왔을 때 그 시간을 뺄지 물어봐요</small></span><input type="checkbox" data-lpref="studyAway" ${lpref('studyAway', true) ? 'checked' : ''} aria-label="딴짓 확인"></label>${'mediaSession' in navigator ? `<label class="set-row tgl"><span class="grow">잠금화면에 공부 시간<small>재생 중인 음악 자리에 공부 시간이 떠요. 다른 앱 음악은 멈출 수 있어요</small></span><input type="checkbox" data-lpref="studyLock" ${lpref('studyLock', true) ? 'checked' : ''} aria-label="잠금화면에 공부 시간"></label>` : ''}</div>`;
+  if (StNote.can()) h += `<div class="set-group" style="margin-top:6px"><label class="set-row tgl"><span class="grow">잠금화면 알림<small>공부를 시작하면 "몇 시부터 공부 중" 알림이 하나 떠요</small></span><input type="checkbox" data-lpref="studyLock" ${lpref('studyLock', true) ? 'checked' : ''} aria-label="잠금화면 알림"></label></div>`;
   h += `<details class="st-guide"${ios ? ' open' : ''}><summary>다른 앱을 진짜로 잠그려면 (아이폰)</summary><p>ours는 웹앱이라 휴대폰의 다른 앱을 직접 잠글 수는 없어요. 아이폰 기능을 같이 쓰면 돼요.</p><ol><li><b>허용한 앱만 쓰기:</b> 설정 → 스크린 타임 → <b>항상 허용</b>에 ours와 위 허용 앱을 넣어 두고, 공부할 때 스크린 타임의 <b>다운타임</b>을 켜요. 다운타임 동안엔 항상 허용한 앱만 열려요.</li><li><b>ours만 쓰기:</b> 설정 → 손쉬운 사용 → <b>사용법 유도</b>를 켜고, 공부 화면에서 측면 버튼을 세 번 눌러 시작해요. 끝낼 때도 세 번 누르고 암호를 넣어요.</li></ol></details>`;
   return h;
-}
-function stAwaySheetHTML(s) {
-  const m = fmtDur(s.to - s.from);
-  return `<div class="st-away"><div class="st-away-ic">📵</div><p class="st-away-t">${m} 동안 자리를 비웠어요</p><p class="muted">${hhmm(s.from)} – ${hhmm(s.to)} · 그동안 뭐 했어요?</p>
-    <button class="btn ghost block" type="button" data-act="st-away-keep">📖 화면만 껐어요 · 그대로 둘게요</button><button class="btn primary block" type="button" data-act="st-away-cut">📱 다른 앱 썼어요 · ${m} 빼기</button><p class="hint">허용 앱은 공부 화면의 바로가기로 열면 물어보지 않아요.</p></div>`;
 }
 async function saveStudyPrefs(patchObj) {
   const cur = stPrefs(); return write(() => S.db.doc('studyprefs/' + safeKey(S.myId)).set(Object.assign({}, cur, { uid: S.myId, updatedAt: Date.now() }, patchObj, { id: undefined })));
@@ -5054,12 +4984,9 @@ function studyAct(act, t) { // 클릭 처리. 처리했으면 true
     case 'stc-del': deleteStudyCat(t.dataset.id); return true;
     case 'st-look': saveStudyPrefs({ look: t.dataset.k }).then(ok => { if (ok) toast('그림 속 내 자리를 정했어요'); }); return true;
     case 'st-apps': openSheet('studyapps'); return true;
-    case 'st-app': Study.allowedAt = Date.now(); Study.allowedName = t.textContent; return true; // 링크는 그대로 열려요
     case 'st-app-add': { const apps = stPrefs().apps || []; saveStudyPrefs({ apps: apps.concat([{ name: t.dataset.n, url: t.dataset.u }]).slice(0, 20) }); return true; }
     case 'st-app-del': { const apps = (stPrefs().apps || []).slice(); apps.splice(Number(t.dataset.i), 1); saveStudyPrefs({ apps }); return true; }
-    case 'st-opt': setLpref(t.dataset.k, !lpref(t.dataset.k, t.dataset.k !== 'studyWake')); Haptic.tap(); StLock.sync(); StWake.sync(); return true;
-    case 'st-away-keep': closeSheet(true); toast('좋아요, 계속 잴게요'); return true;
-    case 'st-away-cut': { const s = S.sheet; closeSheet(true); if (s) Study.cut(s.from, s.to).then(ok => { if (ok) toast(`${fmtDur(s.to - s.from)}을 뺐어요. 다시 집중!`); }); return true; }
+    case 'st-opt': { const k = t.dataset.k, on = !lpref(k, k !== 'studyWake'); setLpref(k, on); Haptic.tap(); if (k === 'studyLock') stLockToggle(on); StWake.sync(); return true; }
     case 'st-who': S.stWho = t.dataset.k; S.stSel = null; render(); return true;
     case 'st-range': S.stRange = t.dataset.k; S.stOff = 0; S.stSel = null; render(); return true;
     case 'st-off': S.stOff = Math.max(0, (S.stOff || 0) + Number(t.dataset.d)); S.stSel = null; render(); return true;
@@ -6201,7 +6128,7 @@ function bind() {
   });
   document.addEventListener('change', async e => {
     if (e.target.id === 'file-in') { onFilesPicked(Array.from(e.target.files || [])); e.target.value = ''; }
-    else if (e.target.dataset && e.target.dataset.lpref) { setLpref(e.target.dataset.lpref, e.target.checked); if (e.target.dataset.lpref.startsWith('study')) { StLock.sync(); StWake.sync(); } }
+    else if (e.target.dataset && e.target.dataset.lpref) { setLpref(e.target.dataset.lpref, e.target.checked); if (e.target.dataset.lpref === 'studyLock') stLockToggle(e.target.checked); StWake.sync(); }
     else if (e.target.dataset && e.target.dataset.pref) { const k = e.target.dataset.pref; await saveMyProfile({ notify: Object.assign(prefs(), { [k]: e.target.checked }) }); }
     else if (e.target.id === 'np-hour') { await saveMyProfile({ notify: Object.assign(prefs(), { hour: Number(e.target.value) }) }); toast('매일 알림 시간을 바꿨어요'); }
     else if (e.target.id === 'ep-file') {
