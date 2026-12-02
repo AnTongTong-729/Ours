@@ -326,7 +326,8 @@ label.lbl{font-size:14px;color:var(--muted);margin-bottom:-6px}
 
 /* question & drawing */
 .q-wrap,.d-wrap,.new-wrap{padding:16px;display:grid;gap:14px}
-.q-date{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13.5px;min-height:28px}
+.q-date{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;color:var(--muted);font-size:13.5px;min-height:28px}
+.q-next{flex-basis:100%;font-size:12.5px;opacity:.85}
 .pill{display:inline-flex;align-items:center;height:28px;padding:0 12px;border-radius:999px;background:var(--candy);color:#fff;text-shadow:0 1px 1px rgba(120,0,50,.4);box-shadow:inset 0 1px 0 rgba(var(--fg),.55),0 4px 12px rgba(255,79,154,.3);font-size:13px}
 .pill.ghost{background:var(--glass),var(--glass-base);border:1px solid rgba(255,79,154,.7);color:var(--pink);text-shadow:none;box-shadow:var(--hi)}
 .q-card{position:relative;overflow:hidden;border-radius:26px;padding:22px 20px 26px;background:radial-gradient(120% 90% at 100% 0%,rgba(255,79,154,.32),transparent 60%),var(--glass),var(--glass-base);border-color:rgba(255,140,190,.22)}
@@ -1618,6 +1619,8 @@ function patch(el, html) { if (!el) return false; if (el._h === html) return fal
 const dateFmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' });
 function keyFromMs(ms) { const p = {}; for (const x of dateFmt.formatToParts(new Date(ms))) p[x.type] = x.value; return `${p.year}-${p.month}-${p.day}`; }
 const todayKey = () => keyFromMs(Date.now());
+const Q_OPEN_H = 10; // 오늘의 질문·그림은 아침 10시(한국 시간)에 새로 열려요
+const qTodayKey = () => keyFromMs(Date.now() - Q_OPEN_H * 3600000);
 function dayNum(key) { const [y, m, d] = key.split('-').map(Number); return Math.floor(Date.UTC(y, m - 1, d) / 86400000); }
 const mod = (a, n) => ((a % n) + n) % n;
 const questionFor = key => QUESTIONS[mod(dayNum(key) * 37, QUESTIONS.length)];
@@ -1944,7 +1947,7 @@ function reconcile(container, items) {
   existing.forEach(el => el.remove());
 }
 function welcomeHTML() {
-  const t = todayKey();
+  const t = qTodayKey();
   return `<div class="welcome">
     <div class="w-hero"><div class="logo big">ours</div><p>우리 둘만 보는 사진첩이에요. 첫 사진을 올려 보세요.</p>
       <button class="btn primary" type="button" data-act="go" data-view="new">${ICON.plus}첫 사진 올리기</button></div>
@@ -1953,7 +1956,7 @@ function welcomeHTML() {
   </div>`;
 }
 function renderStories() {
-  const t = todayKey(); const doneQ = !!myAnswer(t), doneD = !!myDrawing(t); const seen = seenStories();
+  const t = qTodayKey(); const doneQ = !!myAnswer(t), doneD = !!myDrawing(t); const seen = seenStories();
   const mine = S.myId ? activeStories(S.myId) : [];
   const canPost = S.mode === 'live' && S.canWrite;
   const myAv = avatar(S.myId, 64, { ring: mine.length > 0, seen: mine.length > 0 && mine.every(x => seen.has(x.id)) }).replace(/<\/span>$/, canPost ? `<span class="plus-badge">${ICON.plus}</span></span>` : '</span>');
@@ -1997,12 +2000,13 @@ function renderPFeed() {
   }
 }
 /* ---------- question ---------- */
-function dateHeader(key, act) {
-  return `${key === todayKey() ? '<span class="pill">오늘</span>' : `<button class="pill ghost" type="button" data-act="${act}">오늘로 돌아가기</button>`}<span>${fmtKey(key)}</span>`;
+function dateHeader(key, act, what) {
+  const t = qTodayKey(), early = key === t && t !== todayKey(); // 자정~아침 10시: 아직 어제 질문이에요
+  return `${key === t ? '<span class="pill">오늘</span>' : `<button class="pill ghost" type="button" data-act="${act}">오늘로 돌아가기</button>`}<span>${fmtKey(key)}</span>${early ? `<span class="q-next">새 ${what}${hasBatchim(what) ? '은' : '는'} 오전 ${Q_OPEN_H}시에 열려요</span>` : ''}`;
 }
 function renderQuestion() {
-  const key = S.qDate || todayKey();
-  patch($('#q-date'), dateHeader(key, 'q-today'));
+  const key = S.qDate || qTodayKey();
+  patch($('#q-date'), dateHeader(key, 'q-today', '질문'));
   const qi = questionInfo(key);
   patch($('#q-no'), qi.someone ? `썸원 ${qi.n ? qi.n + '번째 ' : ''}질문 · 가져온 기록` : `우리의 ${dayIndex(key)}번째 질문${qi.custom ? ` · ${esc(nameOf(qi.author))}${ga(nameOf(qi.author))} 만든 질문` : ''}`);
   patch($('#q-text'), esc(qi.text));
@@ -2051,15 +2055,15 @@ function renderQuestion() {
 async function saveAnswer() {
   const ta = $('#q-input'); const text = ((ta && ta.value) || '').trim();
   if (!text) { toast('답을 먼저 적어 주세요'); if (ta) ta.focus(); return; }
-  const key = S.qDate || todayKey(); const mine = myAnswer(key);
+  const key = S.qDate || qTodayKey(); const mine = myAnswer(key);
   const ok = await write(() => S.db.doc('answers/' + key + '__' + safeKey(S.myId)).set({ date: key, uid: S.myId, text, createdAt: mine ? mine.createdAt : Date.now(), updatedAt: Date.now() }));
   if (ok) { S.qEditing = false; render(); toast(mine ? '답을 고쳤어요' : '답을 저장했어요'); }
 }
 
 /* ---------- drawing ---------- */
 function renderDrawing() {
-  const key = S.dDate || todayKey();
-  patch($('#d-date'), dateHeader(key, 'd-today'));
+  const key = S.dDate || qTodayKey();
+  patch($('#d-date'), dateHeader(key, 'd-today', '주제'));
   patch($('#d-topic'), esc(topicOf(key)));
   const mine = myDrawing(key);
   const studio = !mine || S.dRedraw;
@@ -2084,7 +2088,7 @@ function renderDrawing() {
   }
   const ctl = duo.length ? `<div class="duo-ctl"><button class="duo-play" type="button" data-act="duo-play" id="duo-play">${ICON2.play}<span>${duo.length > 1 ? '그리는 과정 같이 보기' : '그리는 과정 보기'}</span></button><button class="rp-speed" type="button" data-act="duo-speed" id="duo-speed">1×</button><div class="rp-bar duo-bar"><i id="duo-fill"></i></div></div>` : '';
   patch($('#d-results'), `<div class="pair">${cards}</div>${ctl}`);
-  Duo.mount(key, duo, !!mine && (key !== todayKey() || duo.length > 1));
+  Duo.mount(key, duo, !!mine && (key !== qTodayKey() || duo.length > 1));
 
   const days = [...new Set(S.drawings.map(d => d.date))].filter(d => d && d !== key).sort().reverse().slice(0, 60);
   let hh;
@@ -2108,7 +2112,7 @@ async function submitDrawing() {
   if (!Draw.strokes.length) { toast('먼저 그림을 그려 주세요'); return; }
   if (!guardWrite()) return;
   if (!S.assets) { toast(assetErrMsg({ code: 'not_granted' })); return; }
-  const key = Draw.date || S.dDate || todayKey(); const btn = $('#d-submit');
+  const key = Draw.date || S.dDate || qTodayKey(); const btn = $('#d-submit');
   btn.disabled = true; btn.textContent = '올리는 중…'; btn._h = null;
   try {
     const blob = await Draw.exportBlob();
@@ -2418,11 +2422,11 @@ function activityHTML() {
     else if (x.kind === 'mentionstory') t = `${j} 스토리에서 나를 언급했어요`;
     else if (x.kind === 'repost') t = `${j} 내 사진을 리포스트했어요`;
     else if (x.kind === 'post') t = `${j} 새 사진을 올렸어요`;
-    else if (x.kind === 'answer') t = `${j} ${x.date === todayKey() ? '오늘의' : shortKey(x.date)} 질문에 답했어요`;
+    else if (x.kind === 'answer') t = `${j} ${x.date === qTodayKey() ? '오늘의' : shortKey(x.date)} 질문에 답했어요`;
     else if (x.kind === 'story') t = `${j} 스토리를 올렸어요`;
     else if (x.kind === 'letter') t = x.stage != null ? `${j} 토끼캡슐 편지를 남겼어요 · 토끼가 ${PET_STAGE[x.stage]}가 되면 열려요` : `${j} 타임캡슐 편지를 남겼어요 · ${mdKo(x.date)}에 열려요`;
     else if (x.kind === 'plan') t = `${j} ${x.who === 'us' ? '약속' : x.who === x.uid ? '일정' : x.who === S.myId ? '내 일정' : '일정'}을 추가했어요: ${esc(x.text)} (${mdKo(x.date)})`;
-    else t = `${j} ${x.date === todayKey() ? '오늘의' : shortKey(x.date)} 그림을 그렸어요`;
+    else t = `${j} ${x.date === qTodayKey() ? '오늘의' : shortKey(x.date)} 그림을 그렸어요`;
     const p = x.postId ? IDX.posts[x.postId] : null, sx = !p && x.storyId ? storyById(x.storyId) : null; const im = p ? (p.images || [])[0] : sx ? sx.image : null;
     return `<button class="a-item${x.at > seen ? ' new' : ''}" type="button" data-act="act-go" data-kind="${x.kind}" data-sid="${esc(x.storyId || '')}" data-id="${esc(x.postId || x.storyId || '')}" data-uid="${esc(x.uid)}" data-date="${esc(x.date || '')}">${avatar(x.uid, 40)}<span class="a-text"><b>${esc(nm)}</b>${t} <span class="muted">${timeAgo(x.at)}</span></span>${im ? `<span class="thumb"><img src="${blobUrl(im.id)}" alt="" loading="lazy"></span>` : '<span></span>'}</button>`;
   }).join('');
@@ -2615,7 +2619,7 @@ function questionInfo(key) {
 }
 let fridayBusy = false;
 async function ensureFriday() {
-  const t = todayKey();
+  const t = qTodayKey();
   if (weekdayOf(t) !== 5 || fridayBusy || !S.loaded.myquestions || !S.db || !S.canWrite || S.mode !== 'live') return;
   if (S.myquestions.some(q => q.usedOn === t)) return;
   const next = S.myquestions.filter(q => !q.usedOn).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))[0];
@@ -2626,10 +2630,10 @@ async function ensureFriday() {
 }
 function renderMyQ() {
   const waiting = S.myquestions.filter(q => !q.usedOn).length;
-  const t = todayKey(); let nextFri = t; while (weekdayOf(nextFri) !== 5) nextFri = addDays(nextFri, 1);
+  const t = qTodayKey(); let nextFri = t; while (weekdayOf(nextFri) !== 5) nextFri = addDays(nextFri, 1);
   const todayCustom = weekdayOf(t) === 5 && S.myquestions.some(q => q.usedOn === t);
   const h = `<div class="myq"><div class="ans-head"><b>우리만의 질문</b><span class="t">금요일마다 나와요</span></div>
-    <p>직접 만든 질문이 금요일의 질문으로 나와요. ${todayCustom ? '오늘이 바로 그날이에요!' : waiting ? `다음 금요일(${mdKo(nextFri)})에 하나가 열려요.` : '아직 기다리는 질문이 없어요.'} 기다리는 질문 <b style="color:var(--pink)">${waiting}개</b></p>
+    <p>직접 만든 질문이 금요일의 질문으로 나와요. ${todayCustom ? '오늘이 바로 그날이에요!' : waiting ? `다음 금요일(${mdKo(nextFri)}) 오전 ${Q_OPEN_H}시에 하나가 열려요.` : '아직 기다리는 질문이 없어요.'} 기다리는 질문 <b style="color:var(--pink)">${waiting}개</b></p>
     <button class="btn ghost block" type="button" data-act="myq-open">질문 만들기 · 모아 보기</button></div>`;
   patch($('#q-myq'), h);
 }
@@ -4246,7 +4250,7 @@ function renderSettings() {
   const myCm = S.comments.filter(c => c.uid === me).length, myStories = myStoriesAll(me).length;
   let h = `<div class="set-head"><button class="ic" type="button" data-act="go" data-view="profile" aria-label="프로필로 돌아가기">${ICON.back}</button><h2>설정</h2><span></span></div>`;
   h += `<div class="set-group"><button class="set-row set-me" type="button" data-act="edit-profile">${avatar(me, 56)}<span class="grow"><b>${esc(nameOf(me))}</b><small>프로필 사진 · 이름 · 글씨체 · 생일 · 비밀번호</small></span>${ICON2.chev}</button></div>`;
-  h += `<div class="set-cap">알림</div><div class="set-group"><div class="set-row col"><p class="set-note">${ps.status}</p>${ps.btns}</div>${PREF_LABELS.map(([k, n]) => tg(`data-pref="${k}"`, p[k], n)).join('')}<label class="set-row"><span class="grow">매일 알림 시간<small>오늘의 질문과 기념일 알림</small></span><select id="np-hour" aria-label="매일 알림 시간">${hours}</select></label></div>`;
+  h += `<div class="set-cap">알림</div><div class="set-group"><div class="set-row col"><p class="set-note">${ps.status}</p>${ps.btns}</div>${PREF_LABELS.map(([k, n]) => tg(`data-pref="${k}"`, p[k], n)).join('')}<label class="set-row"><span class="grow">매일 알림 시간<small>오늘의 질문과 기념일 알림 · 질문은 오전 10시에 열려서, 그보다 이른 시간이면 질문 알림은 10시에 와요</small></span><select id="np-hour" aria-label="매일 알림 시간">${hours}</select></label></div>`;
   h += `<div class="set-cap">화면</div><div class="set-group"><div class="set-row col"><div class="seg" role="radiogroup" aria-label="화면 모드">${[['dark', '다크'], ['light', '라이트'], ['auto', '기기 설정']].map(([k, n]) => `<button type="button" role="radio" class="${th === k ? 'on' : ''}" aria-checked="${th === k}" data-act="theme" data-k="${k}">${n}</button>`).join('')}</div><p class="set-note">라이트는 흰 바탕에 검정 글씨, 기기 설정은 아이폰의 다크 모드를 따라가요.</p></div></div>`;
   h += `<div class="set-cap">좋아요</div><div class="set-group">${tg('data-lpref="hideLikes"', lpref('hideLikes', false), '좋아요 수 숨기기', '하트 옆 숫자를 가려요')}${link('set-liked', ICON.heart, '내가 좋아요한 게시물', likedN)}</div>`;
   h += `<div class="set-cap">댓글</div><div class="set-group">${link('set-mycmts', ICON.comment, '내가 쓴 댓글·답글', myCm)}</div>`;
@@ -5943,8 +5947,8 @@ function bind() {
     if (nav) {
       const n = nav.dataset.nav;
       if (n === 'profile') S.profileUid = null;
-      if (n === 'question') { S.qDate = todayKey(); S.qEditing = false; }
-      if (n === 'drawing') { S.dDate = todayKey(); S.dRedraw = false; }
+      if (n === 'question') { S.qDate = qTodayKey(); S.qEditing = false; }
+      if (n === 'drawing') { S.dDate = qTodayKey(); S.dRedraw = false; }
       if (location.hash === '#' + n) { e.preventDefault(); window.scrollTo({ top: 0, behavior: 'smooth' }); render(); }
       return;
     }
@@ -5969,17 +5973,17 @@ function bind() {
         scrollPos.profile = 0; if (S.view === 'profile') { render(); window.scrollTo(0, 0); } else go('profile');
         break;
       }
-      case 'go': if (S.sheet) closeSheet(true); if (t.dataset.view === 'question') { S.qDate = todayKey(); } if (t.dataset.view === 'drawing') { S.dDate = todayKey(); } if (t.dataset.view === 'calendar') { S.calMonth = todayKey().slice(0, 7); S.calSel = todayKey(); } go(t.dataset.view); break;
+      case 'go': if (S.sheet) closeSheet(true); if (t.dataset.view === 'question') { S.qDate = qTodayKey(); } if (t.dataset.view === 'drawing') { S.dDate = qTodayKey(); } if (t.dataset.view === 'calendar') { S.calMonth = todayKey().slice(0, 7); S.calSel = todayKey(); } go(t.dataset.view); break;
       case 'prof-tab': S.profileTab = t.dataset.tab; render(); break;
       case 'edit-profile': openSheet('editprofile'); break;
       case 'q-date': S.qDate = t.dataset.date; S.qEditing = false; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); break;
-      case 'q-today': S.qDate = todayKey(); S.qEditing = false; render(); break;
+      case 'q-today': S.qDate = qTodayKey(); S.qEditing = false; render(); break;
       case 'q-edit': S.qEditing = true; render(); requestAnimationFrame(() => { const ta = $('#q-input'); if (ta) ta.focus(); }); break;
       case 'q-cancel': S.qEditing = false; render(); break;
       case 'q-save': saveAnswer(); break;
       case 'd-date': S.dDate = t.dataset.date; S.dRedraw = false; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); break; // 두 그림과 과정이 함께 재생돼요
       case 'd-go': S.dDate = t.dataset.date; S.dRedraw = false; go('drawing'); break;
-      case 'd-today': S.dDate = todayKey(); S.dRedraw = false; render(); break;
+      case 'd-today': S.dDate = qTodayKey(); S.dRedraw = false; render(); break;
       case 'd-redraw': S.dRedraw = true; render(); break;
       case 'd-cancel': S.dRedraw = false; render(); break;
       case 'd-submit': submitDrawing(); break;
@@ -6187,7 +6191,21 @@ function bind() {
   const drop = $('#picker');
   drop.addEventListener('dragover', e => { e.preventDefault(); });
   drop.addEventListener('drop', e => { e.preventDefault(); onFilesPicked(Array.from((e.dataTransfer && e.dataTransfer.files) || [])); });
-  setInterval(() => { if (todayKey() !== S._today) { S._today = todayKey(); S._lbRefresh = 0; ensureFriday(); render(); } }, 60000);
+  setInterval(dayTick, 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) dayTick(); }); // 앱을 다시 열었을 때 바로 새 질문으로
+}
+function dayTick() {
+  let changed = false;
+  if (todayKey() !== S._today) { S._today = todayKey(); S._lbRefresh = 0; changed = true; }
+  const q = qTodayKey();
+  if (q !== S._qday) { // 아침 10시: 새 질문·그림 주제가 열려요
+    const was = S._qday; S._qday = q; changed = true;
+    const qa = $('#q-input'), typing = S.view === 'question' && qa && qa.value.trim();
+    if (S.qDate === was && !S.qEditing && !typing) S.qDate = q; // 쓰던 답이 있으면 그대로 둬요
+    if (S.dDate === was && !S.dRedraw && !(S.view === 'drawing' && Draw.strokes.length)) S.dDate = q; // 그리던 그림도요
+    ensureFriday();
+  }
+  if (changed) render();
 }
 function syncTools() {
   $$('[data-act="tool-color"]').forEach(b => { const on = b.dataset.c === Draw.color && !Draw.erase; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
@@ -6243,7 +6261,7 @@ function askLogin() {
 }
 async function boot() {
   applyTheme();
-  S.qDate = todayKey(); S.dDate = todayKey(); S._today = todayKey();
+  S.qDate = qTodayKey(); S.dDate = qTodayKey(); S._today = todayKey(); S._qday = qTodayKey();
   Draw.init(); bind(); bindViewer(); bindSheetDrag(); bindEdgeBack(); bindPullRefresh(); bindMentions();
   const h = location.hash.replace('#', ''); S.view = VIEWS.includes(h) ? h : 'home'; showView();
   renderPicked(); doRender();

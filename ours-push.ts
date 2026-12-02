@@ -13,6 +13,7 @@
 
 const VAPID_PUBLIC = 'BMdps_eoP3MFWjiqAffFf0uYL9v7W0Wc96MJldrgmLGN3gP4eFHZVwL-1Vmuv4-nS7aKoLQhloanxblZlmIWFR4';
 const DEFAULT_PREFS = { post: true, comment: true, like: true, qa: true, daily: true, dates: true, hour: 9 };
+const Q_OPEN_H = 10; // 오늘의 질문·그림이 새로 열리는 시각 (한국 시간)
 const te = new TextEncoder();
 
 /* ---------- 작은 도구들 ---------- */
@@ -196,11 +197,12 @@ function tickMessages(p, nowMs) {
   const msgs = [];
   for (const uid of Object.keys(map)) {
     const pr = prefsOf(map, uid);
-    if (Number(pr.hour) !== now.hour) continue;
-    if (pr.daily) {
+    // 오늘의 질문은 아침 10시에 열려요. 알림 시간이 그보다 이르면 질문 알림만 10시에 보내요
+    if (pr.daily && Math.max(Number(pr.hour), Q_OPEN_H) === now.hour) {
       const friday = weekday(today) === 5;
       msgs.push({ to: uid, cat: 'daily', title: friday ? '금요일은 우리만의 질문!' : '오늘의 질문 도착', body: friday ? '우리가 직접 만든 질문이 열렸어요. 답을 남겨 보세요' : '오늘의 질문이 도착했어요. 답을 쓰면 상대의 답도 열려요', url: './#question', tag: 'daily-' + today });
     }
+    if (Number(pr.hour) !== now.hour) continue;
     for (const t of anniversariesOn(today, p, map)) msgs.push({ to: uid, cat: 'dates', title: '오늘은 기념일', body: `오늘은 ${t}${ieyo(t)}! 축하해요 ♥`, url: './#calendar', tag: 'anniv-' + today });
     for (const t of anniversariesOn(tomorrow, p, map)) msgs.push({ to: uid, cat: 'dates', title: '내일은 기념일', body: `내일은 ${t}${ieyo(t)}. 준비됐나요?`, url: './#calendar', tag: 'anniv-' + tomorrow });
     for (const other of Object.keys(map)) {
